@@ -31,8 +31,22 @@ describe Rpush::Logger do
   end
 
   it "should open the a log file in the Rails log directory" do
-    expect(File).to receive(:open).with('/tmp/rails_root/log/rpush.log', 'a')
+    expect(File).to receive(:open).with('/tmp/rails_root/log/rpush.log', File::WRONLY | File::APPEND | File::CREAT, 0o600)
     Rpush::Logger.new
+  end
+
+  it 'creates the log file readable only by its owner' do
+    allow(File).to receive(:open).and_call_original
+    Dir.mktmpdir do |dir|
+      Rpush.config.log_file = File.join(dir, 'rpush.log')
+      previous_umask = File.umask(0o022)
+      begin
+        Rpush::Logger.new
+      ensure
+        File.umask(previous_umask)
+      end
+      expect(File.stat(Rpush.config.log_file).mode & 0o777).to eq(0o600)
+    end
   end
 
   it 'sets sync mode on the log descriptor' do

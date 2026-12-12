@@ -210,7 +210,7 @@ module Rpush
           if response.code.to_i == 200
             update_access_token(JSON.parse(response.body))
             Rpush::Daemon.store.update_app(@notification.app)
-            log_info("ADM access token updated: token = #{@notification.app.access_token}, expires = #{@notification.app.access_token_expiration}")
+            log_info("ADM access token updated: expires = #{@notification.app.access_token_expiration}")
           else
             log_warn("Could not retrieve access token from ADM: #{response.body}")
           end

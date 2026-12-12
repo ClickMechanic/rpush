@@ -1,6 +1,7 @@
 require 'active_record'
 
 require 'rpush/daemon/store/active_record/reconnectable'
+require 'rpush/daemon/store/active_record/silenceable_logger'
 
 module Rpush
   module Daemon
@@ -15,7 +16,9 @@ module Rpush
         end
 
         def reopen_log
-          ::ActiveRecord::Base.logger = Rpush.logger.internal_logger
+          logger = Rpush.logger.internal_logger
+          logger = SilenceableLogger.new(logger) if logger && !logger.respond_to?(:silence)
+          ::ActiveRecord::Base.logger = logger
         end
 
         def app(id)
@@ -157,7 +160,8 @@ module Rpush
 
         def update_app(app)
           with_database_reconnect_and_retry do
-            app.save!
+            # The SQL debug log would include the app's access token as a bind value.
+            without_sql_logging { app.save! }
           end
         end
 
@@ -203,6 +207,15 @@ module Rpush
             notification.app = app
             notification.save!
             notification
+          end
+        end
+
+        def without_sql_logging(&block)
+          logger = ::ActiveRecord::Base.logger
+          if logger.respond_to?(:silence)
+            logger.silence(::Logger::INFO, &block)
+          else
+            yield
           end
         end
 
