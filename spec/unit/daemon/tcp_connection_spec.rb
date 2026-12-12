@@ -5,11 +5,11 @@ describe Rpush::Daemon::TcpConnection do
   let(:certificate) { double }
   let(:password) { double }
   let(:x509_certificate) { OpenSSL::X509::Certificate.new(TEST_CERT) }
-  let(:ssl_context) { double(:key= => nil, :cert= => nil, cert: x509_certificate) }
+  let(:ssl_context) { double(:key= => nil, :cert= => nil, :set_params => nil, :min_version= => nil, cert: x509_certificate) }
   let(:host) { 'gateway.push.apple.com' }
   let(:port) { '2195' }
   let(:tcp_socket) { double(setsockopt: nil, close: nil) }
-  let(:ssl_socket) { double(:sync= => nil, connect: nil, close: nil, write: nil, flush: nil) }
+  let(:ssl_socket) { double(:sync= => nil, :hostname= => nil, connect: nil, close: nil, write: nil, flush: nil) }
   let(:logger) { double(info: nil, error: nil, warn: nil) }
   let(:app) { double(name: 'Connection 0', certificate: certificate, password: password) }
   let(:connection) { Rpush::Daemon::TcpConnection.new(app, host, port) }
@@ -48,6 +48,16 @@ describe Rpush::Daemon::TcpConnection do
       expect(ssl_context).to receive(:cert=).with(x509_certificate)
       connection.connect
     end
+
+    it "enables peer and hostname verification on the context" do
+      expect(ssl_context).to receive(:set_params).with(verify_mode: OpenSSL::SSL::VERIFY_PEER, verify_hostname: true)
+      connection.connect
+    end
+
+    it "requires at least TLS 1.2" do
+      expect(ssl_context).to receive(:min_version=).with(OpenSSL::SSL::TLS1_2_VERSION)
+      connection.connect
+    end
   end
 
   describe "when connecting the socket" do
@@ -63,6 +73,11 @@ describe Rpush::Daemon::TcpConnection do
 
     it "sets the sync option on the SSL socket" do
       expect(ssl_socket).to receive(:sync=).with(true)
+      connection.connect
+    end
+
+    it "sets the configured host as the SSL socket hostname" do
+      expect(ssl_socket).to receive(:hostname=).with(host)
       connection.connect
     end
 

@@ -51,6 +51,12 @@ module Rpush
               ctx.key  = OpenSSL::PKey::RSA.new(@app.certificate, @app.password)
               ctx.cert = OpenSSL::X509::Certificate.new(@app.certificate)
             end
+            ctx.set_params(verify_mode: OpenSSL::SSL::VERIFY_PEER, verify_hostname: true)
+            if ctx.respond_to?(:min_version=)
+              ctx.min_version = OpenSSL::SSL::TLS1_2_VERSION
+            else
+              ctx.options |= OpenSSL::SSL::OP_NO_TLSv1 | OpenSSL::SSL::OP_NO_TLSv1_1
+            end
             ctx
           end
         end
