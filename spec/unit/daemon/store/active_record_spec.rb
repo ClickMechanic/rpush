@@ -26,6 +26,38 @@ describe Rpush::Daemon::Store::ActiveRecord do
     store.release_connection
   end
 
+  describe 'update_app' do
+    let(:log) { StringIO.new }
+
+    after { ActiveRecord::Base.logger = nil }
+
+    [
+      ['an ActiveSupport::Logger', ->(io) { ActiveSupport::Logger.new(io) }],
+      ['a plain ::Logger', ->(io) { ::Logger.new(io) }]
+    ].each do |description, build_logger|
+      it "does not write the app's access token to #{description} at debug level" do
+        internal_logger = build_logger.call(log)
+        internal_logger.level = ::Logger::DEBUG
+        allow(logger).to receive_messages(internal_logger: internal_logger)
+        store.reopen_log
+        wns_app = Rpush::Client::ActiveRecord::Wns::App.create!(name: 'wns_app', client_id: 'placeholder-id', client_secret: 'placeholder-secret')
+        wns_app.access_token = 'placeholder-access-token'
+        store.update_app(wns_app)
+        expect(wns_app.reload.access_token).to eq('placeholder-access-token')
+        expect(log.string).not_to include('placeholder-access-token')
+      end
+    end
+
+    it 'still logs other SQL to a plain ::Logger at debug level' do
+      internal_logger = ::Logger.new(log)
+      internal_logger.level = ::Logger::DEBUG
+      allow(logger).to receive_messages(internal_logger: internal_logger)
+      store.reopen_log
+      Rpush::Client::ActiveRecord::App.count
+      expect(log.string).to include('COUNT')
+    end
+  end
+
   describe 'deliverable_notifications' do
     it 'checks for new notifications with the ability to reconnect the database' do
       expect(store).to receive(:with_database_reconnect_and_retry)
