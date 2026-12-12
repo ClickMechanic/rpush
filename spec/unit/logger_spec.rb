@@ -31,7 +31,7 @@ describe Rpush::Logger do
   end
 
   it "should open the a log file in the Rails log directory" do
-    expect(File).to receive(:open).with('/tmp/rails_root/log/rpush.log', 'a')
+    expect(File).to receive(:open).with('/tmp/rails_root/log/rpush.log', File::WRONLY | File::APPEND | File::CREAT, 0o600)
     Rpush::Logger.new
   end
 

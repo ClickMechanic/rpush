@@ -157,7 +157,8 @@ module Rpush
 
         def update_app(app)
           with_database_reconnect_and_retry do
-            app.save!
+            # The UPDATE binds the refreshed access token, which debug-level SQL logging would record.
+            without_sql_logging { app.save! }
           end
         end
 
@@ -203,6 +204,15 @@ module Rpush
             notification.app = app
             notification.save!
             notification
+          end
+        end
+
+        def without_sql_logging
+          logger = ::ActiveRecord::Base.logger
+          if logger.respond_to?(:silence)
+            logger.silence { yield }
+          else
+            yield
           end
         end
 
