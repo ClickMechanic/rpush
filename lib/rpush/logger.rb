@@ -40,7 +40,7 @@ module Rpush
 
     def open_logfile
       FileUtils.mkdir_p(File.dirname(Rpush.config.log_file))
-      log = File.open(Rpush.config.log_file, 'a')
+      log = File.open(Rpush.config.log_file, File::WRONLY | File::APPEND | File::CREAT, 0o600)
       log.sync = true
       log
     end
