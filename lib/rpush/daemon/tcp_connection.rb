@@ -124,7 +124,7 @@ module Rpush
       end
 
       def setup_ssl_context
-        ssl_context = OpenSSL::SSL::SSLContext.new
+        ssl_context = TlsContext.verified
         ssl_context.key = OpenSSL::PKey::RSA.new(@certificate, @password)
         ssl_context.cert = OpenSSL::X509::Certificate.new(@certificate)
         ssl_context
@@ -152,14 +152,23 @@ module Rpush
 
         ssl_socket = OpenSSL::SSL::SSLSocket.new(tcp_socket, @ssl_context)
         ssl_socket.sync = true
+        ssl_socket.hostname = @host
         ssl_socket.connect
+        ssl_socket.post_connection_check(@host)
         [tcp_socket, ssl_socket]
       rescue *TCP_ERRORS => error
+        close_unverified_socket(ssl_socket, tcp_socket)
         if error.message =~ /certificate revoked/i
           log_error('Certificate has been revoked.')
           reflect(:ssl_certificate_revoked, @app, error)
         end
         raise TcpConnectionError, "#{error.class.name}, #{error.message}"
+      end
+
+      def close_unverified_socket(ssl_socket, tcp_socket)
+        ssl_socket.close if ssl_socket
+        tcp_socket.close if tcp_socket
+      rescue IOError, SystemCallError, OpenSSL::OpenSSLError # rubocop:disable HandleExceptions
       end
 
       def check_certificate_expiration
