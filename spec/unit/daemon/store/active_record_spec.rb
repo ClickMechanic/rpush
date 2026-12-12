@@ -26,6 +26,25 @@ describe Rpush::Daemon::Store::ActiveRecord do
     store.release_connection
   end
 
+  describe 'update_app' do
+    it 'does not write the saved access token to the SQL debug log' do
+      # Build the store first: its constructor replaces ActiveRecord::Base.logger.
+      store
+      app
+      io = StringIO.new
+      sql_logger = ActiveSupport::Logger.new(io)
+      sql_logger.level = Logger::DEBUG
+      previous_logger = ActiveRecord::Base.logger
+      ActiveRecord::Base.logger = sql_logger
+      app.access_token = 'placeholder-access-token'
+      store.update_app(app)
+      expect(app.reload.access_token).to eq('placeholder-access-token')
+      expect(io.string).not_to include('placeholder-access-token')
+    ensure
+      ActiveRecord::Base.logger = previous_logger
+    end
+  end
+
   describe 'deliverable_notifications' do
     it 'checks for new notifications with the ability to reconnect the database' do
       expect(store).to receive(:with_database_reconnect_and_retry)
