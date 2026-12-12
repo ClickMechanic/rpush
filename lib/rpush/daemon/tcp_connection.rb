@@ -127,6 +127,12 @@ module Rpush
         ssl_context = OpenSSL::SSL::SSLContext.new
         ssl_context.key = OpenSSL::PKey::RSA.new(@certificate, @password)
         ssl_context.cert = OpenSSL::X509::Certificate.new(@certificate)
+        ssl_context.set_params(verify_mode: OpenSSL::SSL::VERIFY_PEER, verify_hostname: true)
+        if ssl_context.respond_to?(:min_version=)
+          ssl_context.min_version = OpenSSL::SSL::TLS1_2_VERSION
+        else
+          ssl_context.options |= OpenSSL::SSL::OP_NO_TLSv1 | OpenSSL::SSL::OP_NO_TLSv1_1
+        end
         ssl_context
       end
 
@@ -152,6 +158,8 @@ module Rpush
 
         ssl_socket = OpenSSL::SSL::SSLSocket.new(tcp_socket, @ssl_context)
         ssl_socket.sync = true
+        # Required for SNI and for verify_hostname to check the peer certificate's name.
+        ssl_socket.hostname = @host
         ssl_socket.connect
         [tcp_socket, ssl_socket]
       rescue *TCP_ERRORS => error

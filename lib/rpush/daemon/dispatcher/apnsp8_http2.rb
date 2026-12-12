@@ -33,12 +33,23 @@ module Rpush
 
         def create_http2_client(app)
           url = URLS[app.environment.to_sym]
-          client = NetHttp2::Client.new(url, connect_timeout: DEFAULT_TIMEOUT)
+          client = NetHttp2::Client.new(url, ssl_context: prepare_ssl_context, connect_timeout: DEFAULT_TIMEOUT)
           client.on(:error) do |error|
             log_error(error)
             reflect(:error, error)
           end
           client
+        end
+
+        def prepare_ssl_context
+          ctx = OpenSSL::SSL::SSLContext.new
+          ctx.set_params(verify_mode: OpenSSL::SSL::VERIFY_PEER, verify_hostname: true)
+          if ctx.respond_to?(:min_version=)
+            ctx.min_version = OpenSSL::SSL::TLS1_2_VERSION
+          else
+            ctx.options |= OpenSSL::SSL::OP_NO_TLSv1 | OpenSSL::SSL::OP_NO_TLSv1_1
+          end
+          ctx
         end
       end
     end
