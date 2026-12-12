@@ -23,6 +23,12 @@ module Rpush
         OK = [ 200, 201, 202 ].freeze
         TEMPORARY_FAILURES = [ 429, 500, 502, 503, 504 ].freeze
 
+        # The endpoint is chosen by the subscriber, so its Retry-After value
+        # cannot be trusted to keep a notification out of the next batches.
+        MIN_RETRY_DELAY = 60
+        MAX_RETRY_DELAY = 24 * 60 * 60
+        MAX_RETRIES = 10
+
         def initialize(app, http, notification, batch)
           @app = app
           @http = http
@@ -34,7 +40,7 @@ module Rpush
           response = send_request
           process_response response
         rescue SocketError, SystemCallError => error
-          mark_retryable(@notification, Time.now + 10.seconds, error)
+          schedule_retry(Time.now + 10.seconds, error)
           raise
         rescue StandardError => error
           mark_failed(error)
@@ -75,13 +81,21 @@ module Rpush
         end
 
         def retry_delivery(response)
-          time = deliver_after_header(response)
-          if time
-            mark_retryable(@notification, time)
-          else
-            mark_retryable_exponential(@notification)
-          end
+          time = deliver_after_header(response) || Time.now + 2**(@notification.retries + 1)
+          return unless schedule_retry(time)
+
           log_info("Webpush endpoint responded with a #{response.code} error. #{retry_message}")
+        end
+
+        def schedule_retry(deliver_after, error = nil)
+          if @notification.retries >= MAX_RETRIES
+            @batch.mark_failed(@notification, nil, "Notification failed to be delivered after #{MAX_RETRIES} retries.")
+            return false
+          end
+
+          now = Time.now
+          mark_retryable(@notification, deliver_after.clamp(now + MIN_RETRY_DELAY, now + MAX_RETRY_DELAY), error)
+          true
         end
 
         def fail_delivery(response)

@@ -67,38 +67,95 @@ describe Rpush::Daemon::Webpush::Delivery do
       end
 
       context 'when Retry-After header is present' do
-        let(:response_header) { { 'retry-after' => 10 } }
+        let(:response_header) { { 'retry-after' => 120 } }
 
         before do
           allow(delivery).to receive(:mark_retryable) do
-            notification.deliver_after = now + 10.seconds
+            notification.deliver_after = now + 120.seconds
             notification.retries += 1
           end
         end
 
         it 'retry the notification' do
           delivery.perform
-          expect(delivery).to have_received(:mark_retryable).with(notification, now + 10.seconds)
+          expect(delivery).to have_received(:mark_retryable).with(notification, now + 120.seconds, nil)
         end
 
-        it_behaves_like 'logs', deliver_after: '2020-10-13 00:00:10'
+        it_behaves_like 'logs', deliver_after: '2020-10-13 00:02:00'
         it_behaves_like 'process notification'
       end
 
       context 'when Retry-After header is not present' do
         before do
-          allow(delivery).to receive(:mark_retryable_exponential) do
-            notification.deliver_after = now + 2.seconds
+          allow(delivery).to receive(:mark_retryable) do
+            notification.deliver_after = now + 60.seconds
             notification.retries = 1
           end
         end
 
-        it 'retry the notification' do
+        it 'retry the notification no sooner than the minimum delay' do
           delivery.perform
-          expect(delivery).to have_received(:mark_retryable_exponential).with(notification)
+          expect(delivery).to have_received(:mark_retryable).with(notification, now + 60.seconds, nil)
         end
 
-        it_behaves_like 'logs', deliver_after: '2020-10-13 00:00:02'
+        it_behaves_like 'logs', deliver_after: '2020-10-13 00:01:00'
+        it_behaves_like 'process notification'
+      end
+
+      context 'when the exponential backoff exceeds the minimum delay' do
+        before do
+          notification.update!(retries: 6)
+          allow(delivery).to receive(:mark_retryable) { |n, time| n.deliver_after = time }
+        end
+
+        it 'retry the notification after the exponential backoff' do
+          delivery.perform
+          expect(delivery).to have_received(:mark_retryable).with(notification, now + 128.seconds, nil)
+        end
+      end
+
+      {
+        'zero' => '0',
+        'an HTTP-date in the past' => 'Wed, 21 Oct 2015 07:28:00 GMT'
+      }.each do |description, value|
+        context "when Retry-After header is #{description}" do
+          let(:response_header) { { 'retry-after' => value } }
+
+          before { allow(delivery).to receive(:mark_retryable) { |n, time| n.deliver_after = time } }
+
+          it 'retry the notification no sooner than the minimum delay' do
+            delivery.perform
+            expect(delivery).to have_received(:mark_retryable).with(notification, now + 60.seconds, nil)
+          end
+        end
+      end
+
+      context 'when Retry-After header is far in the future' do
+        let(:response_header) { { 'retry-after' => (30 * 24 * 60 * 60).to_s } }
+
+        before { allow(delivery).to receive(:mark_retryable) { |n, time| n.deliver_after = time } }
+
+        it 'retry the notification no later than the maximum delay' do
+          delivery.perform
+          expect(delivery).to have_received(:mark_retryable).with(notification, now + 1.day, nil)
+        end
+      end
+
+      context 'when the notification has reached the retry limit' do
+        let(:response_header) { { 'retry-after' => '0' } }
+
+        before do
+          notification.update!(retries: described_class::MAX_RETRIES)
+          allow(delivery).to receive(:mark_retryable)
+          allow(batch).to receive(:mark_failed)
+        end
+
+        it 'marks the notification as failed instead of retrying it' do
+          delivery.perform
+          expect(delivery).not_to have_received(:mark_retryable)
+          expect(batch).to have_received(:mark_failed).with(notification, nil, "Notification failed to be delivered after #{described_class::MAX_RETRIES} retries.")
+        end
+
         it_behaves_like 'process notification'
       end
     end
@@ -133,9 +190,9 @@ describe Rpush::Daemon::Webpush::Delivery do
         allow(delivery).to receive(:mark_retryable)
       end
 
-      it 'retry delivery after 10 seconds' do
+      it 'retry delivery no sooner than the minimum delay' do
         expect { delivery.perform }.to raise_error(SocketError)
-        expect(delivery).to have_received(:mark_retryable).with(notification, now + 10.seconds, SocketError)
+        expect(delivery).to have_received(:mark_retryable).with(notification, now + 60.seconds, SocketError)
       end
 
       it_behaves_like 'process notification'
