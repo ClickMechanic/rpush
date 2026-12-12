@@ -42,7 +42,7 @@ module Rpush
 
         def prepare_ssl_context
           @ssl_context ||= begin
-            ctx = OpenSSL::SSL::SSLContext.new
+            ctx = TlsContext.verified
             begin
               p12      = OpenSSL::PKCS12.new(@app.certificate, @app.password)
               ctx.key  = p12.key

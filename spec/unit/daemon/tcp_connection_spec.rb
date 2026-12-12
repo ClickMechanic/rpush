@@ -5,11 +5,16 @@ describe Rpush::Daemon::TcpConnection do
   let(:certificate) { double }
   let(:password) { double }
   let(:x509_certificate) { OpenSSL::X509::Certificate.new(TEST_CERT) }
-  let(:ssl_context) { double(:key= => nil, :cert= => nil, cert: x509_certificate) }
+  let(:ssl_context) do
+    double(:key= => nil, :cert= => nil, cert: x509_certificate, :verify_mode= => nil, :verify_hostname= => nil,
+           :cert_store= => nil, :min_version= => nil, :ecdh_curves= => nil)
+  end
   let(:host) { 'gateway.push.apple.com' }
   let(:port) { '2195' }
   let(:tcp_socket) { double(setsockopt: nil, close: nil) }
-  let(:ssl_socket) { double(:sync= => nil, connect: nil, close: nil, write: nil, flush: nil) }
+  let(:ssl_socket) do
+    double(:sync= => nil, :hostname= => nil, connect: nil, post_connection_check: true, close: nil, write: nil, flush: nil)
+  end
   let(:logger) { double(info: nil, error: nil, warn: nil) }
   let(:app) { double(name: 'Connection 0', certificate: certificate, password: password) }
   let(:connection) { Rpush::Daemon::TcpConnection.new(app, host, port) }
@@ -48,6 +53,22 @@ describe Rpush::Daemon::TcpConnection do
       expect(ssl_context).to receive(:cert=).with(x509_certificate)
       connection.connect
     end
+
+    it "requires the server certificate to verify against the system trust store" do
+      expect(ssl_context).to receive(:verify_mode=).with(OpenSSL::SSL::VERIFY_PEER)
+      expect(ssl_context).to receive(:cert_store=).with(OpenSSL::SSL::SSLContext::DEFAULT_CERT_STORE)
+      connection.connect
+    end
+
+    it "verifies the server hostname" do
+      expect(ssl_context).to receive(:verify_hostname=).with(true)
+      connection.connect
+    end
+
+    it "requires at least TLS 1.2" do
+      expect(ssl_context).to receive(:min_version=).with(OpenSSL::SSL::TLS1_2_VERSION)
+      connection.connect
+    end
   end
 
   describe "when connecting the socket" do
@@ -69,6 +90,28 @@ describe Rpush::Daemon::TcpConnection do
     it "connects the SSL socket" do
       expect(ssl_socket).to receive(:connect)
       connection.connect
+    end
+
+    it "sends the configured host as the TLS server name" do
+      expect(ssl_socket).to receive(:hostname=).with(host)
+      connection.connect
+    end
+
+    it "checks the server certificate identity against the configured host" do
+      expect(ssl_socket).to receive(:post_connection_check).with(host)
+      connection.connect
+    end
+
+    it "closes the sockets and raises when the server certificate does not match the host" do
+      allow(ssl_socket).to receive(:post_connection_check).and_raise(OpenSSL::SSL::SSLError, 'hostname does not match')
+      expect(ssl_socket).to receive(:close)
+      expect(tcp_socket).to receive(:close)
+      expect { connection.connect }.to raise_error(Rpush::Daemon::TcpConnectionError)
+    end
+
+    it "raises when the server certificate fails verification" do
+      allow(ssl_socket).to receive(:connect).and_raise(OpenSSL::SSL::SSLError, 'certificate verify failed')
+      expect { connection.connect }.to raise_error(Rpush::Daemon::TcpConnectionError)
     end
 
     it "sets the socket option TCP_NODELAY" do
