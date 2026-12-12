@@ -4,8 +4,8 @@ describe Rpush::Daemon::Apnsp8::Delivery do
   subject(:delivery) { described_class.new(app, http2_client, token_provider, batch) }
 
   let(:app) { double(bundle_id: 'MY BUNDLE ID') }
-  let(:notification1) { double('Notification 1', data: {}, as_json: {}).as_null_object }
-  let(:notification2) { double('Notification 2', data: {}, as_json: {}).as_null_object }
+  let(:notification1) { double('Notification 1', data: {}, as_json: {}, device_token: 'a' * 64).as_null_object }
+  let(:notification2) { double('Notification 2', data: {}, as_json: {}, device_token: 'a' * 64).as_null_object }
 
   let(:token_provider) { double(token: 'MY JWT TOKEN') }
   let(:max_concurrent_streams) { 100 }

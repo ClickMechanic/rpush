@@ -17,7 +17,11 @@ module Rpush
 
         def perform
           @batch.each_notification do |notification|
-            prepare_async_post(notification)
+            begin
+              prepare_async_post(notification)
+            rescue Rpush::Client::ActiveModel::Apns::InvalidDeviceTokenError => error
+              @batch.mark_failed(notification, nil, error.message)
+            end
           end
 
           # Send all preprocessed requests at once
@@ -94,6 +98,7 @@ module Rpush
         end
 
         def build_request(notification)
+          Rpush::Client::ActiveModel::Apns::DeviceTokenFormatValidator.validate_device_token!(notification.device_token)
           {
             path:    "/3/device/#{notification.device_token}",
             headers: prepare_headers(notification),

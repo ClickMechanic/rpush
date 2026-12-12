@@ -88,6 +88,7 @@ module Rpush
           end
 
           def to_binary(options = {})
+            Rpush::Client::ActiveModel::Apns::DeviceTokenFormatValidator.validate_device_token!(device_token)
             frame_payload = payload
             frame_id = options[:for_validation] ? 0 : send(options.fetch(:id_attribute, :id))
             frame = ""
