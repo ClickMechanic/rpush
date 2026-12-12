@@ -13,11 +13,11 @@ module Rpush
         end
 
         def deliverable_notifications(limit)
-          retryable_ids = retryable_notification_ids
-          limit -= retryable_ids.size
-          pending_ids = limit > 0 ? pending_notification_ids(limit) : []
-          ids = retryable_ids + pending_ids
-          ids.map { |id| find_notification_by_id(id) }.compact
+          return [] if limit <= 0
+
+          retryable = claim_retryable_notification_ids(limit)
+          load_claimed_notifications(retryable, Rpush::Client::Redis::Notification.absolute_retryable_namespace) +
+            load_pending_notifications(limit - retryable.size)
         end
 
         def mark_delivered(notification, time, opts = {})
@@ -118,10 +118,10 @@ module Rpush
 
         def pending_delivery_count
           Modis.with_connection do |redis|
-            pending = redis.zrange(Rpush::Client::Redis::Notification.absolute_pending_namespace, 0, -1)
-            retryable = redis.zrangebyscore(Rpush::Client::Redis::Notification.absolute_retryable_namespace, 0, Time.now.to_i)
+            pending = redis.zcard(Rpush::Client::Redis::Notification.absolute_pending_namespace)
+            retryable = redis.zcount(Rpush::Client::Redis::Notification.absolute_retryable_namespace, 0, Time.now.to_i)
 
-            pending.count + retryable.count
+            pending + retryable
           end
         end
 
@@ -148,18 +148,30 @@ module Rpush
           notification
         end
 
-        def retryable_notification_ids
+        # Returns at most `limit` [id, score] pairs of due retries, each removed
+        # from the retryable set by this call. An id another process removed
+        # first is skipped so it is never delivered twice.
+        def claim_retryable_notification_ids(limit)
           retryable_ns = Rpush::Client::Redis::Notification.absolute_retryable_namespace
 
           Modis.with_connection do |redis|
-            retryable_results = redis.multi do |transaction|
-              now = Time.now.to_i
-              transaction.zrangebyscore(retryable_ns, 0, now)
-              transaction.zremrangebyscore(retryable_ns, 0, now)
+            due = redis.zrangebyscore(retryable_ns, 0, Time.now.to_i, limit: [0, limit], with_scores: true)
+            next [] if due.empty?
+
+            removed = redis.multi do |transaction|
+              due.each { |id, _score| transaction.zrem(retryable_ns, id) }
             end
 
-            retryable_results.first
+            due.select.with_index { |_, i| removed[i] }
           end
+        end
+
+        def load_pending_notifications(limit)
+          return [] if limit <= 0
+
+          # Pending ids are scored by their own id.
+          pending = pending_notification_ids(limit).map { |id| [id, id] }
+          load_claimed_notifications(pending, Rpush::Client::Redis::Notification.absolute_pending_namespace)
         end
 
         def pending_notification_ids(limit)
@@ -174,6 +186,25 @@ module Rpush
 
             pending_results.first
           end
+        end
+
+        # Ids were already removed from `namespace`; put back any that were not
+        # loaded if loading is interrupted so they are not lost from the queue.
+        def load_claimed_notifications(claimed, namespace)
+          loaded = 0
+          claimed.each_with_object([]) do |(id, _score), notifications|
+            notification = find_notification_by_id(id)
+            loaded += 1
+            notifications << notification if notification
+          end
+        rescue Exception # rubocop:disable Lint/RescueException
+          requeue = claimed.drop(loaded)
+          unless requeue.empty?
+            Modis.with_connection do |redis|
+              redis.zadd(namespace, requeue.map { |id, score| [score, id] })
+            end
+          end
+          raise
         end
       end
     end
