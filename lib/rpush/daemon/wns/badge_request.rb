@@ -2,9 +2,8 @@ module Rpush
   module Daemon
     module Wns
       class BadgeRequest
-        def self.create(notification, access_token)
+        def self.create(notification, access_token, uri = URI.parse(notification.uri))
           body = BadgeRequestPayload.new(notification).to_xml
-          uri = URI.parse(notification.uri)
           headers = {
             "Content-Length" => body.length.to_s,
             "Content-Type" => "text/xml",

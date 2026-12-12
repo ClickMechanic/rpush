@@ -9,6 +9,8 @@ module Rpush
         # Data used to request authorization tokens.
         ACCESS_TOKEN_REQUEST_DATA = { "grant_type" => "client_credentials", "scope" => "notify.windows.com" }
 
+        CHANNEL_HOST = /\A([a-z0-9-]+\.)+notify\.windows\.com\z/
+
         MAX_RETRIES = 14
 
         FAILURE_MESSAGES = {
@@ -132,8 +134,18 @@ module Rpush
         end
 
         def do_post
-          post = PostRequest.create(@notification, access_token)
-          @http.request(URI.parse(@notification.uri), post)
+          uri = channel_uri
+          post = PostRequest.create(@notification, access_token, uri)
+          @http.request(uri, post)
+        end
+
+        # The request carries the app's access token, so it may only go to a WNS channel host.
+        def channel_uri
+          uri = URI.parse(@notification.uri.to_s)
+          unless uri.is_a?(URI::HTTPS) && uri.userinfo.nil? && uri.host.to_s.downcase.match?(CHANNEL_HOST)
+            fail Rpush::DeliveryError.new(nil, @notification.id, 'Channel URI must be an https URL on a notify.windows.com host.')
+          end
+          uri
         end
 
         def status_from_response(response)

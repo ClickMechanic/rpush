@@ -28,7 +28,7 @@ module Rpush
               include InstanceMethods
 
               validates :uri, presence: true
-              validates :uri, format: { with: %r{https?://[\S]+} }
+              validates :uri, format: { with: %r{\Ahttps://([a-z0-9-]+\.)+notify\.windows\.com(:\d+)?([/?#]\S*)?\z}i }
               validates :data, presence: true, unless: :skip_data_validation?
               validates :priority, inclusion: { in: WNS_PRIORITIES }, allow_nil: true
             end

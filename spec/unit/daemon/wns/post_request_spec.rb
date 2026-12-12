@@ -19,7 +19,7 @@ describe Rpush::Daemon::Wns::PostRequest do
           title: "MyApp",
           body: "Example notification"
         },
-        uri: "http://some.example/"
+        uri: "https://db5.notify.windows.com/?token=TOKEN"
       )
     end
 
@@ -43,7 +43,7 @@ describe Rpush::Daemon::Wns::PostRequest do
             body: "Example notification",
             launch: "MyLaunchArgument"
           },
-          uri: "http://some.example/"
+          uri: "https://db5.notify.windows.com/?token=TOKEN"
         )
       end
 
@@ -65,7 +65,7 @@ describe Rpush::Daemon::Wns::PostRequest do
             title: "MyApp",
             body: "Example notification"
           },
-          uri: "http://some.example/",
+          uri: "https://db5.notify.windows.com/?token=TOKEN",
           priority: 1
         )
       end
@@ -88,7 +88,7 @@ describe Rpush::Daemon::Wns::PostRequest do
             title: "MyApp",
             body: "Example notification"
           },
-          uri: "http://some.example/",
+          uri: "https://db5.notify.windows.com/?token=TOKEN",
           sound: "ms-appx:///examplesound.wav"
         )
       end
@@ -110,7 +110,7 @@ describe Rpush::Daemon::Wns::PostRequest do
       Rpush::Wns::RawNotification.create!(
         app: app,
         data: { foo: 'foo', bar: 'bar' },
-        uri: "http://some.example/"
+        uri: "https://db5.notify.windows.com/?token=TOKEN"
       )
     end
 
@@ -126,7 +126,7 @@ describe Rpush::Daemon::Wns::PostRequest do
         Rpush::Wns::RawNotification.create!(
           app: app,
           data: { foo: 'foo', bar: 'bar' },
-          uri: "http://some.example/",
+          uri: "https://db5.notify.windows.com/?token=TOKEN",
           priority: 3
         )
       end
@@ -145,7 +145,7 @@ describe Rpush::Daemon::Wns::PostRequest do
     let(:notification) do
       Rpush::Wns::BadgeNotification.create!(
         app: app,
-        uri: "http://some.example/",
+        uri: "https://db5.notify.windows.com/?token=TOKEN",
         badge: 42
       )
     end
@@ -162,7 +162,7 @@ describe Rpush::Daemon::Wns::PostRequest do
       let(:notification) do
         Rpush::Wns::BadgeNotification.create!(
           app: app,
-          uri: "http://some.example/",
+          uri: "https://db5.notify.windows.com/?token=TOKEN",
           badge: 42,
           priority: 4
         )
