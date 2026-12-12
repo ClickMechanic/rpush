@@ -18,4 +18,16 @@ shared_examples 'Rpush::Client::Wns::RawNotification' do
     allow(notification).to receive(:payload_data_size) { 5119 }
     expect(notification.valid?).to be(true)
   end
+
+  it 'only accepts https channel URIs on a notify.windows.com host' do
+    [
+      'http://db5.notify.windows.com/?token=TOKEN',
+      'https://some.example/collect',
+      'https://notify.windows.com.some.example/collect',
+      'https://db5.notify.windows.com@some.example/collect'
+    ].each do |uri|
+      notification.uri = uri
+      expect(notification.valid?).to be(false), uri
+    end
+  end
 end

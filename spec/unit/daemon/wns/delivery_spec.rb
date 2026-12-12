@@ -2,7 +2,7 @@ require 'unit_spec_helper'
 
 describe Rpush::Daemon::Wns::Delivery do
   let(:app) { Rpush::Wns::App.create!(name: "MyApp", client_id: "someclient", client_secret: "somesecret", access_token: "access_token", access_token_expiration: Time.now + (60 * 10)) }
-  let(:notification) { Rpush::Wns::Notification.create!(app: app, data: { title: "MyApp", body: "Example notification", param: "/param1" }, uri: "http://some.example/", deliver_after: Time.now) }
+  let(:notification) { Rpush::Wns::Notification.create!(app: app, data: { title: "MyApp", body: "Example notification", param: "/param1" }, uri: "https://db5.notify.windows.com/?token=TOKEN", deliver_after: Time.now) }
   let(:logger) { double(error: nil, info: nil, warn: nil) }
   let(:response) { double(code: 200, header: {}, body: '') }
   let(:http) { double(shutdown: nil, request: response) }
@@ -56,7 +56,7 @@ describe Rpush::Daemon::Wns::Delivery do
     end
 
     it 'uses the PostRequest factory for creating the request' do
-      expect(Rpush::Daemon::Wns::PostRequest).to receive(:create).with(notification, "dummy_access_token")
+      expect(Rpush::Daemon::Wns::PostRequest).to receive(:create).with(notification, "dummy_access_token", URI.parse(notification.uri))
       perform
     end
   end
@@ -171,6 +171,38 @@ describe Rpush::Daemon::Wns::Delivery do
       error = Rpush::DeliveryError.new(418, notification.id, "I'm a Teapot")
       expect(delivery).to receive(:mark_failed).with(error)
       perform_with_rescue
+    end
+  end
+
+  describe 'a channel URI that is not a WNS channel host' do
+    [
+      'http://db5.notify.windows.com/?token=TOKEN',
+      'https://some.example/collect',
+      'https://notify.windows.com.some.example/collect',
+      'https://db5.notify.windows.com@some.example/collect',
+      'https://user@db5.notify.windows.com/collect'
+    ].each do |uri|
+      it "does not request an access token or post to #{uri}" do
+        notification.uri = uri
+        allow(app).to receive_messages(access_token_expired?: true)
+        expect(http).not_to receive(:request)
+        expect(delivery).to receive(:mark_failed).with(kind_of(Rpush::DeliveryError))
+        perform_with_rescue
+      end
+    end
+
+    it 'posts to the URI that was checked even if the notification URI changes afterwards' do
+      allow(response).to receive_messages(to_hash: { 'X-WNS-Status' => ['received'] })
+      reads = 0
+      allow(notification).to receive(:uri) do
+        reads += 1
+        reads == 1 ? 'https://db5.notify.windows.com/?token=TOKEN' : 'https://some.example/collect'
+      end
+      expect(http).to receive(:request) do |uri, _post|
+        expect(uri.host).to eq('db5.notify.windows.com')
+        response
+      end
+      perform
     end
   end
 end

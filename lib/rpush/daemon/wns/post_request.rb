@@ -2,15 +2,15 @@ module Rpush
   module Daemon
     module Wns
       class PostRequest
-        def self.create(notification, access_token)
+        def self.create(notification, access_token, uri = URI.parse(notification.uri))
           stringify_keys(notification.data) unless notification.data.nil?
 
           if raw_notification?(notification)
-            RawRequest.create(notification, access_token)
+            RawRequest.create(notification, access_token, uri)
           elsif badge_notification?(notification)
-            BadgeRequest.create(notification, access_token)
+            BadgeRequest.create(notification, access_token, uri)
           else
-            ToastRequest.create(notification, access_token)
+            ToastRequest.create(notification, access_token, uri)
           end
         end
 
