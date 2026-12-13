@@ -29,7 +29,8 @@ module Rpush
         def deliverable_notifications(limit)
           with_database_reconnect_and_retry do
             notifications = Rpush::Client::ActiveRecord::Notification.transaction do
-              relation = ready_for_delivery
+              fail_oversized_channel_uris
+              relation = ready_for_delivery.where.not(oversized_channel_uri_condition)
               relation = relation.limit(limit)
               ids = relation.lock(true).ids
               unless ids.empty?
@@ -209,6 +210,27 @@ module Rpush
         def ready_for_delivery
           relation = Rpush::Client::ActiveRecord::Notification.where('processing = ? AND delivered = ? AND failed = ? AND (deliver_after IS NULL OR deliver_after < ?)', false, false, false, Time.now)
           relation.order('deliver_after ASC, created_at ASC')
+        end
+
+        # Fails stored notifications whose channel URI is over the size limit
+        # without loading them, so one oversized row cannot exhaust daemon memory.
+        def fail_oversized_channel_uris
+          max = Rpush::Client::ActiveModel::ChannelUriSizeValidator::MAX_BYTES
+          pending = Rpush::Client::ActiveRecord::Notification.where(processing: false, delivered: false, failed: false)
+          count = pending.where(oversized_channel_uri_condition).update_all(
+            ['processing = ?, delivered = ?, delivered_at = NULL, failed = ?, failed_at = ?, error_description = ?',
+             false, false, true, Time.now, "Channel URI is larger than #{max} bytes."]
+          )
+          Rpush.logger.warn("Failed #{count} notification(s) with a channel URI larger than #{max} bytes.") if count > 0
+        end
+
+        def oversized_channel_uri_condition
+          byte_length = if ::ActiveRecord::Base.connection.adapter_name =~ /sqlite/i
+                          'LENGTH(CAST(uri AS BLOB))'
+                        else
+                          'OCTET_LENGTH(uri)'
+                        end
+          ["uri IS NOT NULL AND #{byte_length} > ?", Rpush::Client::ActiveModel::ChannelUriSizeValidator::MAX_BYTES]
         end
       end
     end
