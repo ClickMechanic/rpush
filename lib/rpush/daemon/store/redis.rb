@@ -16,7 +16,7 @@ module Rpush
           retryable_ids = retryable_notification_ids
           limit -= retryable_ids.size
           pending_ids = limit > 0 ? pending_notification_ids(limit) : []
-          ids = retryable_ids + pending_ids
+          ids = reject_oversized_channel_uris(retryable_ids + pending_ids)
           ids.map { |id| find_notification_by_id(id) }.compact
         end
 
@@ -130,6 +130,40 @@ module Rpush
         end
 
         private
+
+        # Stored values carry a msgpack header of at most 5 bytes.
+        MAX_STORED_CHANNEL_URI_BYTES = Rpush::Client::ActiveModel::ChannelUriSizeValidator::MAX_BYTES + 5
+
+        # Checks the stored channel URI size before loading each notification, so
+        # one oversized hash field cannot exhaust daemon memory. Oversized
+        # notifications have the field removed and are marked failed.
+        def reject_oversized_channel_uris(ids)
+          return ids if ids.empty?
+
+          lengths = Modis.with_connection do |redis|
+            redis.pipelined do |pipeline|
+              ids.each { |id| pipeline.hstrlen(Rpush::Client::Redis::Notification.key_for(id), 'uri') }
+            end
+          end
+
+          ids.zip(lengths).each_with_object([]) do |(id, length), allowed|
+            if length.to_i > MAX_STORED_CHANNEL_URI_BYTES
+              fail_oversized_channel_uri(id)
+            else
+              allowed << id
+            end
+          end
+        end
+
+        def fail_oversized_channel_uri(id)
+          max = Rpush::Client::ActiveModel::ChannelUriSizeValidator::MAX_BYTES
+          Modis.with_connection do |redis|
+            redis.hdel(Rpush::Client::Redis::Notification.key_for(id), 'uri')
+          end
+          Rpush.logger.warn("Failed notification #{id}: channel URI is larger than #{max} bytes.")
+          notification = find_notification_by_id(id)
+          mark_failed(notification, nil, "Channel URI is larger than #{max} bytes.", Time.now) if notification
+        end
 
         def find_notification_by_id(id)
           Rpush::Client::Redis::Notification.find(id)
