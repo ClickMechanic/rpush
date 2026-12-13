@@ -19,33 +19,52 @@ module Rpush
 
         def start
           @stop = false
+          @thread = nil
+          path = Rpc.socket_path
+          server = bind(path)
+          @socket_path = path
 
-          @thread = Thread.new(UNIXServer.open(Rpc.socket_path)) do |server|
+          @thread = Thread.new(server) do |srv|
             begin
               loop do
-                socket = server.accept
+                socket = srv.accept
                 break if @stop
                 read_loop(socket)
               end
 
-              server.close
+              srv.close
             rescue StandardError => e
               log_error(e)
             ensure
-              File.unlink(Rpc.socket_path) if File.exist?(Rpc.socket_path)
+              File.unlink(path) if File.exist?(path)
             end
           end
+        rescue StandardError => e
+          # The status socket is optional; failing to bind it must not stop delivery.
+          log_error("[rpc:server] Status socket unavailable: #{e.class}: #{e.message}")
         end
 
         def stop
+          return unless @thread
           @stop = true
-          UNIXSocket.new(Rpc.socket_path)
-          @thread.join if @thread
+          UNIXSocket.new(@socket_path).close
+          @thread.join
         rescue StandardError => e
           log_error(e)
         end
 
         private
+
+        def bind(path)
+          Rpc.prepare_socket_dir(File.dirname(path))
+          # Only the daemon user can write in the private directory, so anything
+          # already at the path is a stale socket from an earlier run.
+          begin
+            File.unlink(path)
+          rescue Errno::ENOENT # rubocop:disable Lint/HandleExceptions
+          end
+          UNIXServer.new(path)
+        end
 
         def read_loop(socket)
           loop do
